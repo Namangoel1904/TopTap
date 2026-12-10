@@ -249,15 +249,26 @@ class GeminiTriageService {
         onStatusUpdate: (suspend (String) -> Unit)?,
         originalError: String
     ): TriageResult {
-        onStatusUpdate?.invoke("Model $failedModel unavailable — discovering active models…")
-        val fetched = fetchAvailableModels(apiKey)
-        if (fetched !is ModelsFetchResult.Success) {
-            return TriageResult.FatalError(
-                "Model '$failedModel' not found ($originalError). Could not fetch fallback models."
-            )
-        }
+        onStatusUpdate?.invoke("Model $failedModel unavailable — switching to active model…")
+        val recommendedFromError = Regex("""use\s+models/([a-zA-Z0-9._-]+)""", RegexOption.IGNORE_CASE)
+            .find(originalError)
+            ?.groupValues
+            ?.getOrNull(1)
 
-        val candidates = fetched.models.filterNot { it == failedModel }.take(3)
+        val fetched = fetchAvailableModels(apiKey)
+        val discovered = if (fetched is ModelsFetchResult.Success) fetched.models else emptyList()
+
+        val candidates = buildList {
+            recommendedFromError?.let { add(it) }
+            add("gemini-3.8-flash")
+            add("gemini-3.6-flash")
+            add("gemini-3.5-flash-lite")
+            addAll(discovered)
+        }.map { it.trim().removePrefix("models/") }
+            .filter { it.isNotBlank() && it != failedModel }
+            .distinct()
+            .take(4)
+
         if (candidates.isEmpty()) {
             return TriageResult.FatalError("Model '$failedModel' unavailable: $originalError")
         }
@@ -358,6 +369,7 @@ class GeminiTriageService {
                     return when {
                         response.code == 404 ||
                             lower.contains("not found") ||
+                            lower.contains("no longer available") ||
                             lower.contains("not supported for generatecontent") ||
                             lower.contains("deprecated") -> {
                             SingleCallOutcome.ModelNotFound(errorMsg)
@@ -515,22 +527,28 @@ class GeminiTriageService {
     }
 
     private fun prioritizeModels(models: List<String>): List<String> {
+        val nonLegacy = models.filterNot {
+            val l = it.lowercase()
+            l.startsWith("gemini-1.") || l.startsWith("gemini-2.0") || l.startsWith("gemini-2.5")
+        }
+        val pool = if (nonLegacy.isNotEmpty()) nonLegacy else models
         fun rank(name: String): Int {
             val l = name.lowercase()
             return when {
-                l == "gemini-2.5-flash" -> 1
-                l == "gemini-3-flash-preview" -> 2
+                l == "gemini-3.8-flash" -> 1
+                l == "gemini-3.6-flash" -> 2
                 l == "gemini-3.5-flash-lite" -> 3
-                l == "gemini-3.8-flash" -> 4
-                l == "gemini-2.5-flash-lite" -> 5
-                l == "gemini-2.0-flash" -> 6
+                l == "gemini-4-neon" -> 4
+                l == "gemini-4-carbon" -> 5
+                l.contains("3.8") && l.contains("flash") -> 6
                 l.contains("flash") && !l.contains("exp") && !l.contains("thinking") -> 10
                 l.contains("flash") -> 20
+                l.contains("4-") -> 25
                 l.contains("pro") -> 30
                 else -> 50
             }
         }
-        return models.distinct().sortedWith(compareBy<String> { rank(it) }.thenBy { it })
+        return pool.distinct().sortedWith(compareBy<String> { rank(it) }.thenBy { it })
     }
 
     private fun extractApiError(bodyStr: String, code: Int): String {

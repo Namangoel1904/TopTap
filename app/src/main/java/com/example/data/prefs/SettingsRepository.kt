@@ -30,15 +30,22 @@ data class AppSettings(
     val hasApiKey: Boolean get() = geminiApiKey.isNotBlank()
 
     companion object {
-        const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+        const val DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
         val SUPPORTED_MODELS = listOf(
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-2.0-flash",
-            "gemini-3-flash-preview",
+            "gemini-3.8-flash",
+            "gemini-3.6-flash",
             "gemini-3.5-flash-lite",
-            "gemini-2.5-pro"
+            "gemini-4-neon",
+            "gemini-4-carbon"
         )
+
+        fun isLegacyDeprecatedModel(model: String): Boolean {
+            val lower = model.lowercase().removePrefix("models/")
+            return lower.startsWith("gemini-2.5") ||
+                lower.startsWith("gemini-2.0") ||
+                lower.startsWith("gemini-1.") ||
+                lower.startsWith("gemini2.5")
+        }
     }
 }
 
@@ -83,7 +90,12 @@ class SettingsRepository(private val context: Context) {
         val engineName = prefs[Keys.ENGINE] ?: TranscriptionEngine.GEMINI_MULTIMODAL.name
         val engine = runCatching { TranscriptionEngine.valueOf(engineName) }
             .getOrDefault(TranscriptionEngine.GEMINI_MULTIMODAL)
-        val model = prefs[Keys.MODEL] ?: AppSettings.DEFAULT_GEMINI_MODEL
+        val storedModel = prefs[Keys.MODEL]
+        val model = when {
+            storedModel.isNullOrBlank() -> AppSettings.DEFAULT_GEMINI_MODEL
+            AppSettings.isLegacyDeprecatedModel(storedModel) -> AppSettings.DEFAULT_GEMINI_MODEL
+            else -> storedModel
+        }
         AppSettings(
             geminiApiKey = apiKey,
             engine = engine,
