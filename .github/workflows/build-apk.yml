@@ -23,11 +23,16 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK & accept licenses
-        uses: android-actions/setup-android@v3
-
-      - name: Ensure all Android SDK licenses accepted
-        run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$(ls -1 "${SDK_ROOT}"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1)"
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            echo "Accepted Android SDK licenses using $SDKMANAGER"
+          else
+            echo "sdkmanager not found under $SDK_ROOT; proceeding with pre-installed SDK"
+          fi
 
       - name: Prepare signing keystore
         run: |
