@@ -12,6 +12,7 @@ import com.example.data.repository.TapLogRepository
 import com.example.data.repository.TriageProcessor
 
 class AppContainer(application: Application) {
+    val appContext: android.content.Context = application.applicationContext
     private val database: TapLogDatabase = TapLogDatabase.getInstance(application)
     val settingsRepository: SettingsRepository = SettingsRepository(application)
     val geminiTriageService: GeminiTriageService = GeminiTriageService()

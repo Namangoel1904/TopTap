@@ -441,7 +441,53 @@ fun SettingsScreen(
                         }
                     }
 
-                    // 4. Offline Sync Queue & Local Storage Info
+                    // 4. Home & Lock Screen Widget / Shortcut Setup
+                    MatteSectionCard(title = stringResource(R.string.settings_shortcuts_section)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(
+                                onClick = {
+                                    val pinned = com.example.widget.TapLogWidgetProvider.requestPinWidget(context)
+                                    viewModel.showMessage(
+                                        if (pinned) "Widget pin prompt opened"
+                                        else "Long-press your Home Screen → Widgets → TapLog Quick Record"
+                                    )
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = CoralRecordDim,
+                                    contentColor = CoralRecordAccent
+                                ),
+                                border = BorderStroke(1.dp, CoralRecordBorder),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("settings_pin_widget_button")
+                            ) {
+                                Text(stringResource(R.string.settings_pin_widget))
+                            }
+
+                            Text(
+                                text = "1-tap starts recording (1 haptic click) and tapping again stops & processes in the background (2 haptic clicks).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+
+                            HorizontalDivider(thickness = 1.dp, color = MatteHairline)
+
+                            Text(
+                                text = "Pixel Lock Screen (Bottom-Left Shortcut):",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = TextPrimary
+                            )
+                            Text(
+                                text = "1. Settings → Apps → Default apps → Notes app → TapLog\n2. Settings → Display → Lock screen → Shortcuts → Left shortcut → Note-taking\nOr add the TapLog 1×1 widget directly to Lock Screen widgets / Quick Settings.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextMuted
+                            )
+                        }
+                    }
+
+                    // 5. Offline Sync Queue & Local Storage Info
                     MatteSectionCard(title = stringResource(R.string.settings_queue_section)) {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(
@@ -455,7 +501,7 @@ fun SettingsScreen(
                                         color = TextPrimary
                                     )
                                     Text(
-                                        text = "Runs immediately when online, WorkManager retries offline",
+                                        text = "Retries 3× with interval, then switches to fallback model (e.g. gemini-3.5-flash-lite)",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = TextMuted
                                     )

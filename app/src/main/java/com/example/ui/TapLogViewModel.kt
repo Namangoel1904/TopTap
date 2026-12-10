@@ -1,5 +1,8 @@
 package com.example.ui
 
+import android.content.Context
+import android.content.Intent
+import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -20,6 +23,9 @@ import com.example.data.remote.ModelsFetchResult
 import com.example.data.repository.MarkdownExporter
 import com.example.data.repository.ProcessingOutcome
 import com.example.data.repository.TapLogRepository
+import com.example.service.TapLogRecordingService
+import com.example.widget.TapLogQuickTileService
+import com.example.widget.TapLogWidgetProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -57,6 +63,7 @@ data class FeedUiState(
 )
 
 class TapLogViewModel(
+    private val appContext: Context,
     private val repository: TapLogRepository,
     private val settingsRepository: SettingsRepository,
     private val audioRecorderManager: AudioRecorderManager,
@@ -163,6 +170,11 @@ class TapLogViewModel(
         if (!started) {
             val err = recordingState.value.errorMessage ?: "Unable to start recording."
             showMessage(err)
+        } else {
+            val startElapsed = SystemClock.elapsedRealtime()
+            TapLogRecordingService.recordingStartElapsedRealtime = startElapsed
+            TapLogWidgetProvider.updateAllWidgets(appContext, isRecording = true, recordingStartElapsedRealtime = startElapsed)
+            TapLogQuickTileService.requestTileUpdate(appContext)
         }
     }
 
@@ -172,11 +184,13 @@ class TapLogViewModel(
 
     fun cancelRecording() {
         audioRecorderManager.cancelRecording()
+        stopBackgroundRecordingServiceAndSync()
         showMessage("Recording discarded")
     }
 
     fun stopAndSaveRecording() {
         val capture = audioRecorderManager.stopAndSave()
+        stopBackgroundRecordingServiceAndSync()
         if (capture == null) {
             showMessage("Recording was too short or empty")
             return
@@ -186,7 +200,7 @@ class TapLogViewModel(
             return
         }
         viewModelScope.launch {
-            repository.saveRecordedCapture(capture)
+            repository.saveRecordedCapture(capture, fromBackground = false)
             val hasKey = feedUiState.value.settings.hasApiKey
             val msg = when {
                 hasKey -> "Saved locally · Processing with Gemini…"
@@ -195,6 +209,13 @@ class TapLogViewModel(
             }
             showMessage(msg)
         }
+    }
+
+    private fun stopBackgroundRecordingServiceAndSync() {
+        TapLogRecordingService.recordingStartElapsedRealtime = 0L
+        runCatching { appContext.stopService(Intent(appContext, TapLogRecordingService::class.java)) }
+        TapLogWidgetProvider.updateAllWidgets(appContext, isRecording = false, recordingStartElapsedRealtime = 0L)
+        TapLogQuickTileService.requestTileUpdate(appContext)
     }
 
     // --- Processing & Mutations ---
@@ -206,6 +227,7 @@ class TapLogViewModel(
                 is ProcessingOutcome.AlreadyRunning -> showMessage("Already processing this capture…")
                 is ProcessingOutcome.Retryable -> showMessage(outcome.reason)
                 is ProcessingOutcome.Failed -> showMessage(outcome.reason)
+                is ProcessingOutcome.MissingApiKey -> showMessage(outcome.reason)
             }
         }
     }
@@ -384,6 +406,7 @@ class TapLogViewModel(
                 @Suppress("UNCHECKED_CAST")
                 override fun <T : ViewModel> create(modelClass: Class<T>): T {
                     return TapLogViewModel(
+                        appContext = container.appContext,
                         repository = container.tapLogRepository,
                         settingsRepository = container.settingsRepository,
                         audioRecorderManager = container.audioRecorderManager,

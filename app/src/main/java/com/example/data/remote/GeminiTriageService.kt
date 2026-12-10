@@ -133,6 +133,7 @@ class GeminiTriageService {
         apiKey: String,
         model: String,
         audioFilePath: String,
+        allowNotFoundFallback: Boolean = true,
         onStatusUpdate: (suspend (String) -> Unit)? = null
     ): TriageResult = withContext(Dispatchers.IO) {
         val file = File(audioFilePath)
@@ -160,6 +161,7 @@ class GeminiTriageService {
             preferredModel = model,
             parts = parts,
             fallbackTranscript = "",
+            allowNotFoundFallback = allowNotFoundFallback,
             onStatusUpdate = onStatusUpdate
         )
     }
@@ -168,6 +170,7 @@ class GeminiTriageService {
         apiKey: String,
         model: String,
         rawTranscript: String,
+        allowNotFoundFallback: Boolean = true,
         onStatusUpdate: (suspend (String) -> Unit)? = null
     ): TriageResult = withContext(Dispatchers.IO) {
         if (rawTranscript.isBlank()) {
@@ -184,6 +187,7 @@ class GeminiTriageService {
             preferredModel = model,
             parts = parts,
             fallbackTranscript = rawTranscript,
+            allowNotFoundFallback = allowNotFoundFallback,
             onStatusUpdate = onStatusUpdate
         )
     }
@@ -199,6 +203,7 @@ class GeminiTriageService {
         preferredModel: String,
         parts: JSONArray,
         fallbackTranscript: String,
+        allowNotFoundFallback: Boolean,
         onStatusUpdate: (suspend (String) -> Unit)?
     ): TriageResult {
         val cleanModel = preferredModel.trim().removePrefix("models/")
@@ -226,16 +231,26 @@ class GeminiTriageService {
             return when (retryNoSchema) {
                 is SingleCallOutcome.Result -> retryNoSchema.result
                 is SingleCallOutcome.SchemaRejected -> TriageResult.FatalError(retryNoSchema.message)
-                is SingleCallOutcome.ModelNotFound -> handleModelNotFound(
-                    apiKey, cleanModel, parts, fallbackTranscript, onStatusUpdate, retryNoSchema.message
-                )
+                is SingleCallOutcome.ModelNotFound -> {
+                    if (allowNotFoundFallback) {
+                        handleModelNotFound(
+                            apiKey, cleanModel, parts, fallbackTranscript, onStatusUpdate, retryNoSchema.message
+                        )
+                    } else {
+                        TriageResult.FatalError(retryNoSchema.message)
+                    }
+                }
             }
         }
 
         if (firstAttempt is SingleCallOutcome.ModelNotFound) {
-            return handleModelNotFound(
-                apiKey, cleanModel, parts, fallbackTranscript, onStatusUpdate, firstAttempt.message
-            )
+            return if (allowNotFoundFallback) {
+                handleModelNotFound(
+                    apiKey, cleanModel, parts, fallbackTranscript, onStatusUpdate, firstAttempt.message
+                )
+            } else {
+                TriageResult.FatalError(firstAttempt.message)
+            }
         }
 
         return TriageResult.FatalError("Unknown Gemini request state.")
@@ -260,6 +275,7 @@ class GeminiTriageService {
 
         val candidates = buildList {
             recommendedFromError?.let { add(it) }
+            add("gemini-3.1-flash-lite")
             add("gemini-3.8-flash")
             add("gemini-3.6-flash")
             add("gemini-3.5-flash-lite")
@@ -381,7 +397,13 @@ class GeminiTriageService {
                         response.code == 400 || response.code == 401 || response.code == 403 -> {
                             SingleCallOutcome.Result(TriageResult.FatalError(errorMsg))
                         }
-                        response.code == 429 || response.code in 500..599 -> {
+                        response.code == 429 ||
+                            response.code in 500..599 ||
+                            lower.contains("high demand") ||
+                            lower.contains("overloaded") ||
+                            lower.contains("resource exhausted") ||
+                            lower.contains("temporarily unavailable") ||
+                            lower.contains("rate limit") -> {
                             SingleCallOutcome.Result(TriageResult.RetryableError(errorMsg))
                         }
                         else -> SingleCallOutcome.Result(TriageResult.FatalError(errorMsg))
@@ -535,12 +557,14 @@ class GeminiTriageService {
         fun rank(name: String): Int {
             val l = name.lowercase()
             return when {
-                l == "gemini-3.8-flash" -> 1
-                l == "gemini-3.6-flash" -> 2
-                l == "gemini-3.5-flash-lite" -> 3
-                l == "gemini-4-neon" -> 4
-                l == "gemini-4-carbon" -> 5
-                l.contains("3.8") && l.contains("flash") -> 6
+                l == "gemini-3.1-flash-lite" -> 1
+                l == "gemini-3.8-flash" -> 2
+                l == "gemini-3.6-flash" -> 3
+                l == "gemini-3.5-flash-lite" -> 4
+                l == "gemini-4-neon" -> 5
+                l == "gemini-4-carbon" -> 6
+                l.contains("3.1") && l.contains("flash") -> 7
+                l.contains("3.8") && l.contains("flash") -> 8
                 l.contains("flash") && !l.contains("exp") && !l.contains("thinking") -> 10
                 l.contains("flash") -> 20
                 l.contains("4-") -> 25

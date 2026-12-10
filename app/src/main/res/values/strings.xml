@@ -71,4 +71,12 @@
     <string name="settings_model_section">Gemini Model</string>
     <string name="settings_queue_section">Offline Sync Queue</string>
     <string name="settings_retry_all">Retry All Pending</string>
+
+    <!-- Widgets & Lock Screen -->
+    <string name="widget_label">TapLog Quick Record</string>
+    <string name="widget_description">1-tap voice capture with haptic feedback and background Gemini processing.</string>
+    <string name="tile_record_label">TapLog Record</string>
+    <string name="quick_capture_label">TapLog Voice Note</string>
+    <string name="settings_shortcuts_section">Home &amp; Lock Screen Shortcuts</string>
+    <string name="settings_pin_widget">Pin 1×1 Record Widget to Home Screen</string>
 </resources>

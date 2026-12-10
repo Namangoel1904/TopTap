@@ -6,6 +6,7 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.example.audio.RecordedCapture
@@ -54,18 +55,27 @@ class TapLogRepository(
         dao.getEntriesSince(startOfTodayMillis())
 
     /**
-     * Resets any stale PROCESSING entries left over if the app process was killed mid-request.
+     * Resets any stale PROCESSING entries left over if the app process was killed mid-request,
+     * and enqueues background retry for them if a Gemini API key is configured.
      */
     fun recoverStaleProcessingEntries() {
         backgroundScope.launch {
             val stale = dao.getEntriesByStatuses(listOf(SyncStatus.PROCESSING))
+            val hasKey = settingsRepository.getCurrentSettings().hasApiKey
             stale.forEach { entry ->
                 dao.update(
                     entry.copy(
                         syncStatus = SyncStatus.PENDING,
-                        errorMessage = "Interrupted before completion · Tap Retry Processing"
+                        errorMessage = if (hasKey) {
+                            "Resuming background processing…"
+                        } else {
+                            "Interrupted before completion · Tap Retry Processing"
+                        }
                     )
                 )
+                if (hasKey) {
+                    enqueueBackgroundTriageWorker(entry.id, expedited = false)
+                }
             }
         }
     }
@@ -73,8 +83,15 @@ class TapLogRepository(
     /**
      * Offline-first guarantee: always writes the Room database row immediately
      * pointing to the saved audio file before attempting any network/AI work.
+     *
+     * When [fromBackground] is true (e.g. stopped from Home/Lock Screen Widget or Quick Tile),
+     * schedules an expedited WorkManager job immediately so processing completes reliably
+     * in the background even when the screen is locked, with 3 automatic retries on failure.
      */
-    suspend fun saveRecordedCapture(capture: RecordedCapture): Long = withContext(Dispatchers.IO) {
+    suspend fun saveRecordedCapture(
+        capture: RecordedCapture,
+        fromBackground: Boolean = false
+    ): Long = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
         val settings = settingsRepository.getCurrentSettings()
         val timeStampLabel = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(now))
@@ -115,7 +132,7 @@ class TapLogRepository(
 
         val initialError = when {
             isLocalOnlyComplete -> null
-            shouldRunGemini -> "Starting Gemini triage…"
+            shouldRunGemini -> "Starting Gemini triage (${settings.geminiModel})…"
             else -> "Saved offline. Add a Gemini API key in Settings to transcribe."
         }
 
@@ -136,22 +153,46 @@ class TapLogRepository(
         val insertedId = dao.insert(entity)
 
         if (shouldRunGemini) {
-            triggerImmediateWithWorkFallback(insertedId)
+            if (fromBackground) {
+                // Run via expedited WorkManager so background processing survives service stop / lock screen
+                // and retries automatically up to 3 times with backoff interval on any error.
+                enqueueBackgroundTriageWorker(insertedId, expedited = true)
+            } else {
+                triggerImmediateWithAutoRetryFallback(insertedId)
+            }
         }
 
         insertedId
     }
 
     /**
-     * Runs triage immediately in-process so the user gets instant progress & concrete
-     * error feedback without waiting on WorkManager constraints; falls back to WorkManager
-     * automatically if the failure is retryable (offline / timeout / 5xx).
+     * Runs triage immediately in-process so foreground UI shows live progress right away.
+     * If processing fails for ANY reason (except missing API key), automatically hands off to
+     * WorkManager for 3 scheduled retries with interval.
      */
-    fun triggerImmediateWithWorkFallback(entryId: Long) {
+    fun triggerImmediateWithAutoRetryFallback(entryId: Long) {
         backgroundScope.launch {
             val outcome = triageProcessor.processEntry(entryId)
-            if (outcome is ProcessingOutcome.Retryable) {
-                enqueueBackgroundRetryWorker(entryId)
+            if (outcome is ProcessingOutcome.Retryable || outcome is ProcessingOutcome.Failed) {
+                val reason = when (outcome) {
+                    is ProcessingOutcome.Retryable -> outcome.reason
+                    is ProcessingOutcome.Failed -> outcome.reason
+                    else -> "Processing failed"
+                }
+                dao.getEntryById(entryId)?.let { entry ->
+                    dao.update(
+                        entry.copy(
+                            syncStatus = SyncStatus.PENDING,
+                            errorMessage = "Auto-retry 1/${TriageWorker.MAX_AUTO_RETRIES} scheduled · $reason"
+                        )
+                    )
+                }
+                enqueueBackgroundTriageWorker(
+                    entryId = entryId,
+                    expedited = false,
+                    initialDelaySeconds = 30L,
+                    startedFromForeground = true
+                )
             }
         }
     }
@@ -159,7 +200,20 @@ class TapLogRepository(
     suspend fun retryProcessing(entryId: Long): ProcessingOutcome = withContext(Dispatchers.IO) {
         val outcome = triageProcessor.processEntry(entryId)
         if (outcome is ProcessingOutcome.Retryable) {
-            enqueueBackgroundRetryWorker(entryId)
+            dao.getEntryById(entryId)?.let { entry ->
+                dao.update(
+                    entry.copy(
+                        syncStatus = SyncStatus.PENDING,
+                        errorMessage = "Auto-retry 1/${TriageWorker.MAX_AUTO_RETRIES} scheduled · ${outcome.reason}"
+                    )
+                )
+            }
+            enqueueBackgroundTriageWorker(
+                entryId = entryId,
+                expedited = false,
+                initialDelaySeconds = 30L,
+                startedFromForeground = true
+            )
         }
         outcome
     }
@@ -169,7 +223,7 @@ class TapLogRepository(
             listOf(SyncStatus.PENDING, SyncStatus.FAILED, SyncStatus.PROCESSING)
         )
         candidates.forEach { entry ->
-            triggerImmediateWithWorkFallback(entry.id)
+            triggerImmediateWithAutoRetryFallback(entry.id)
         }
         candidates.size
     }
@@ -251,21 +305,36 @@ class TapLogRepository(
         return files.size to files.sumOf { it.length() }
     }
 
-    private fun enqueueBackgroundRetryWorker(entryId: Long) {
+    private fun enqueueBackgroundTriageWorker(
+        entryId: Long,
+        expedited: Boolean,
+        initialDelaySeconds: Long = 0L,
+        startedFromForeground: Boolean = false
+    ) {
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
-        val request = OneTimeWorkRequestBuilder<TriageWorker>()
+        val builder = OneTimeWorkRequestBuilder<TriageWorker>()
             .setConstraints(constraints)
-            .setInputData(workDataOf(TriageWorker.KEY_ENTRY_ID to entryId))
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
-            .build()
+            .setInputData(
+                workDataOf(
+                    TriageWorker.KEY_ENTRY_ID to entryId,
+                    TriageWorker.KEY_STARTED_FROM_FOREGROUND to startedFromForeground
+                )
+            )
+            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+
+        if (expedited && initialDelaySeconds == 0L) {
+            builder.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+        } else if (initialDelaySeconds > 0L) {
+            builder.setInitialDelay(initialDelaySeconds, TimeUnit.SECONDS)
+        }
 
         workManager.enqueueUniqueWork(
             TriageWorker.uniqueWorkName(entryId),
             ExistingWorkPolicy.REPLACE,
-            request
+            builder.build()
         )
     }
 
