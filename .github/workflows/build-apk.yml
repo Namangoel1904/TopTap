@@ -1,0 +1,109 @@
+name: Build TapLog APK
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Installable Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK & accept licenses
+        uses: android-actions/setup-android@v3
+
+      - name: Ensure all Android SDK licenses accepted
+        run: yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+
+      - name: Prepare signing keystore
+        run: |
+          if [ -f "debug.keystore.base64" ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+            echo "Decoded consistent debug.keystore from debug.keystore.base64"
+          elif [ ! -f "debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=TapLog Debug,O=TapLog,C=US"
+            echo "Generated fallback debug.keystore"
+          fi
+
+      - name: Make Gradle wrapper executable
+        run: chmod +x ./gradlew
+
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+
+      - name: Prepare named APK output
+        id: apk
+        run: |
+          mkdir -p release-apk
+          APK_SRC="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            echo "ERROR: APK not found at $APK_SRC"
+            exit 1
+          fi
+          APK_NAME="TapLog-build${GITHUB_RUN_NUMBER}.apk"
+          cp "$APK_SRC" "release-apk/${APK_NAME}"
+          cp "$APK_SRC" "release-apk/TapLog.apk"
+          echo "apk_name=${APK_NAME}" >> "$GITHUB_OUTPUT"
+          ls -lh release-apk/
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: TapLog-APK-build-${{ github.run_number }}
+          path: release-apk/${{ steps.apk.outputs.apk_name }}
+          retention-days: 30
+
+      - name: Publish direct-download APK to GitHub Releases
+        if: >
+          github.event_name == 'workflow_dispatch' ||
+          (github.event_name == 'push' &&
+            (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) ||
+             startsWith(github.ref, 'refs/tags/v')))
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF_NAME}"
+            TITLE="TapLog ${TAG}"
+          else
+            TAG="latest"
+            TITLE="TapLog Latest Build (#${GITHUB_RUN_NUMBER})"
+          fi
+
+          NOTES="Automated Android APK build for TapLog (commit \`${GITHUB_SHA::7}\`). Download **TapLog.apk** directly on your Pixel and tap to install."
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+            gh release upload "$TAG" "release-apk/TapLog.apk" "release-apk/${{ steps.apk.outputs.apk_name }}" --clobber
+          else
+            gh release create "$TAG" "release-apk/TapLog.apk" "release-apk/${{ steps.apk.outputs.apk_name }}" \
+              --title "$TITLE" \
+              --notes "$NOTES" \
+              --latest
+          fi

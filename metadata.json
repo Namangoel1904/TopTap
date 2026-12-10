@@ -1,0 +1,6 @@
+{
+  "name": "TapLog",
+  "description": "Fast, offline-first voice-to-action capture app with matte dark UI, local Room storage, and Gemini multimodal audio triage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

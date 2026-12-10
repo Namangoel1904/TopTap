@@ -1,0 +1,74 @@
+<resources>
+    <string name="app_name">TapLog</string>
+
+    <!-- Navigation & Top Bar -->
+    <string name="action_todays_digest">Today\'s Digest</string>
+    <string name="action_settings">Settings</string>
+    <string name="action_back">Back</string>
+    <string name="action_share">Share</string>
+    <string name="action_copy_markdown">Copy Markdown</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_retry_processing">Retry Processing</string>
+    <string name="action_retriage">Re-triage</string>
+
+    <!-- Filters & Search -->
+    <string name="search_placeholder">Search titles, transcripts, tags…</string>
+    <string name="filter_all">All</string>
+    <string name="filter_tasks">Tasks</string>
+    <string name="filter_ideas">Ideas</string>
+    <string name="filter_notes">Notes</string>
+    <string name="filter_pending">Pending</string>
+
+    <!-- Recording Console -->
+    <string name="record_tap_hint">Tap to capture voice note</string>
+    <string name="record_start_desc">Start voice recording</string>
+    <string name="record_stop_save_desc">Stop and save recording</string>
+    <string name="record_pause_desc">Pause recording</string>
+    <string name="record_resume_desc">Resume recording</string>
+    <string name="record_cancel_desc">Cancel and discard recording</string>
+    <string name="record_state_live">REC</string>
+    <string name="record_state_paused">PAUSED</string>
+    <string name="record_permission_title">Microphone access required</string>
+    <string name="record_permission_body">TapLog records voice notes locally so your ideas are never lost offline. Grant microphone permission to start capturing.</string>
+    <string name="record_permission_grant">Grant Permission</string>
+
+    <!-- Empty States -->
+    <string name="empty_feed_title">Ready when you are</string>
+    <string name="empty_feed_subtitle">Tap the red button below to capture a task, idea, or note — even completely offline.</string>
+    <string name="empty_filter_title">No matching captures</string>
+    <string name="empty_filter_subtitle">Try another filter chip or search term.</string>
+
+    <!-- Detail Screen -->
+    <string name="detail_audio_title">Voice Recording</string>
+    <string name="detail_summary_title">Clean Summary</string>
+    <string name="detail_tasks_title">Action Items</string>
+    <string name="detail_transcript_title">Transcript</string>
+    <string name="detail_tags_title">Tags</string>
+    <string name="detail_add_task_hint">Add an action item…</string>
+    <string name="detail_add_tag_hint">Add tag…</string>
+    <string name="detail_edit_transcript">Edit</string>
+    <string name="detail_save_transcript">Save</string>
+    <string name="detail_copied_toast">Copied as Markdown</string>
+    <string name="detail_delete_confirm_title">Delete this log?</string>
+    <string name="detail_delete_confirm_body">The local audio file and extracted items will be permanently removed from this device.</string>
+
+    <!-- Digest -->
+    <string name="digest_title">Today\'s Digest</string>
+    <string name="digest_empty">No captures logged today yet. Record a quick voice note to build today\'s rollup.</string>
+    <string name="digest_copy_all">Copy Markdown</string>
+    <string name="digest_share">Share Digest</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_api_key_section">Gemini API Key</string>
+    <string name="settings_api_key_hint">Paste your Gemini API key…</string>
+    <string name="settings_api_key_helper">Stored locally in EncryptedSharedPreferences. Used only when online to transcribe and triage recordings.</string>
+    <string name="settings_engine_section">Transcription &amp; Triage Engine</string>
+    <string name="settings_engine_gemini_title">Gemini Multimodal Audio</string>
+    <string name="settings_engine_gemini_desc">Records high-clarity .m4a audio and sends it to Gemini for filler-free transcription, Hinglish/English preservation, and JSON action triage.</string>
+    <string name="settings_engine_speech_title">On-Device Android SpeechRecognizer</string>
+    <string name="settings_engine_speech_desc">Transcribes live on-device without uploading audio. Uses Gemini for JSON triage when an API key and network are available, or falls back locally.</string>
+    <string name="settings_model_section">Gemini Model</string>
+    <string name="settings_queue_section">Offline Sync Queue</string>
+    <string name="settings_retry_all">Retry All Pending</string>
+</resources>
