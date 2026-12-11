@@ -13,6 +13,9 @@ interface LogEntryDao {
     @Query("SELECT * FROM log_entries ORDER BY createdAt DESC")
     fun observeAllEntries(): Flow<List<LogEntryEntity>>
 
+    @Query("SELECT * FROM log_entries ORDER BY createdAt DESC")
+    suspend fun getAllEntriesOnce(): List<LogEntryEntity>
+
     @Query("SELECT * FROM log_entries WHERE id = :id")
     fun observeEntryById(id: Long): Flow<LogEntryEntity?>
 

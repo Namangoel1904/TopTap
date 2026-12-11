@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -25,7 +26,8 @@ data class AppSettings(
     val geminiApiKey: String = "",
     val engine: TranscriptionEngine = TranscriptionEngine.GEMINI_MULTIMODAL,
     val geminiModel: String = DEFAULT_GEMINI_MODEL,
-    val isKeyEncryptedStorage: Boolean = true
+    val isKeyEncryptedStorage: Boolean = true,
+    val dailyReminderEnabled: Boolean = true
 ) {
     val hasApiKey: Boolean get() = geminiApiKey.isNotBlank()
 
@@ -61,6 +63,8 @@ class SettingsRepository(private val context: Context) {
     private object Keys {
         val ENGINE = stringPreferencesKey("transcription_engine")
         val MODEL = stringPreferencesKey("gemini_model")
+        val DAILY_REMINDER_ENABLED = booleanPreferencesKey("daily_reminder_enabled")
+        val LAST_DIGEST_NOTIFIED_DAY = stringPreferencesKey("last_digest_notified_day")
     }
 
     private val encryptedPrefsResult: Pair<SharedPreferences, Boolean> by lazy {
@@ -103,11 +107,13 @@ class SettingsRepository(private val context: Context) {
             AppSettings.isLegacyDeprecatedModel(storedModel) -> AppSettings.DEFAULT_GEMINI_MODEL
             else -> storedModel
         }
+        val dailyReminderEnabled = prefs[Keys.DAILY_REMINDER_ENABLED] ?: true
         AppSettings(
             geminiApiKey = apiKey,
             engine = engine,
             geminiModel = model,
-            isKeyEncryptedStorage = isEncrypted
+            isKeyEncryptedStorage = isEncrypted,
+            dailyReminderEnabled = dailyReminderEnabled
         )
     }
 
@@ -133,6 +139,22 @@ class SettingsRepository(private val context: Context) {
     suspend fun setGeminiModel(model: String) {
         context.tapLogDataStore.edit { prefs ->
             prefs[Keys.MODEL] = model
+        }
+    }
+
+    suspend fun setDailyReminderEnabled(enabled: Boolean) {
+        context.tapLogDataStore.edit { prefs ->
+            prefs[Keys.DAILY_REMINDER_ENABLED] = enabled
+        }
+    }
+
+    suspend fun getLastDigestNotifiedDay(): String? {
+        return context.tapLogDataStore.data.first()[Keys.LAST_DIGEST_NOTIFIED_DAY]
+    }
+
+    suspend fun setLastDigestNotifiedDay(dayKey: String) {
+        context.tapLogDataStore.edit { prefs ->
+            prefs[Keys.LAST_DIGEST_NOTIFIED_DAY] = dayKey
         }
     }
 

@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Summarize
 import androidx.compose.material3.AlertDialog
@@ -582,8 +583,8 @@ private fun LogEntryCard(
                 )
             }
 
-            // Action items count + Tags row
-            if (entry.extractedTasks.isNotEmpty() || entry.tags.isNotEmpty()) {
+            // Action items count + Image attachments count + Tags row
+            if (entry.extractedTasks.isNotEmpty() || entry.imagePaths.isNotEmpty() || entry.tags.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -610,6 +611,31 @@ private fun LogEntryCard(
                                 )
                                 Text(
                                     text = "$doneCount/$total",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = TextPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    if (entry.imagePaths.isNotEmpty()) {
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MatteElevatedSurface
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Image,
+                                    contentDescription = null,
+                                    tint = TextSecondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = entry.imagePaths.size.toString(),
                                     style = MaterialTheme.typography.labelMedium,
                                     color = TextPrimary
                                 )

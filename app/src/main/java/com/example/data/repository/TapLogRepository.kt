@@ -1,6 +1,8 @@
 package com.example.data.repository
 
 import android.content.Context
+import android.net.Uri
+import android.webkit.MimeTypeMap
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
@@ -32,6 +34,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 class TapLogRepository(
@@ -289,10 +292,60 @@ class TapLogRepository(
         dao.update(entry.copy(tags = entry.tags.filterNot { it == tag }))
     }
 
+    suspend fun attachImages(entryId: Long, uris: List<Uri>): Int = withContext(Dispatchers.IO) {
+        if (uris.isEmpty()) return@withContext 0
+        val entry = dao.getEntryById(entryId) ?: return@withContext 0
+        val attachmentsDir = File(context.filesDir, "attachments").apply { mkdirs() }
+        val savedPaths = mutableListOf<String>()
+
+        uris.forEach { uri ->
+            runCatching {
+                val mime = context.contentResolver.getType(uri)
+                val ext = MimeTypeMap.getSingleton()
+                    .getExtensionFromMimeType(mime)
+                    ?.lowercase()
+                    ?.takeIf { it in setOf("jpg", "jpeg", "png", "webp", "heic") }
+                    ?: "jpg"
+                val destFile = File(
+                    attachmentsDir,
+                    "img_${entryId}_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(6)}.$ext"
+                )
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    destFile.outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                }
+                if (destFile.exists() && destFile.length() > 0L) {
+                    savedPaths.add(destFile.absolutePath)
+                } else {
+                    destFile.delete()
+                }
+            }
+        }
+
+        if (savedPaths.isNotEmpty()) {
+            val latest = dao.getEntryById(entryId) ?: entry
+            dao.update(latest.copy(imagePaths = latest.imagePaths + savedPaths))
+        }
+        savedPaths.size
+    }
+
+    suspend fun removeImage(entryId: Long, imagePath: String) = withContext(Dispatchers.IO) {
+        val entry = dao.getEntryById(entryId) ?: return@withContext
+        val updated = entry.imagePaths.filterNot { it == imagePath }
+        dao.update(entry.copy(imagePaths = updated))
+        runCatching { File(imagePath).delete() }
+    }
+
     suspend fun deleteEntry(entryId: Long) = withContext(Dispatchers.IO) {
         val entry = dao.getEntryById(entryId)
-        if (entry != null && entry.audioFilePath.isNotBlank()) {
-            runCatching { File(entry.audioFilePath).delete() }
+        if (entry != null) {
+            if (entry.audioFilePath.isNotBlank()) {
+                runCatching { File(entry.audioFilePath).delete() }
+            }
+            entry.imagePaths.forEach { path ->
+                runCatching { File(path).delete() }
+            }
         }
         workManager.cancelUniqueWork(TriageWorker.uniqueWorkName(entryId))
         dao.deleteById(entryId)

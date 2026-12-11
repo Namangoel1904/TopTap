@@ -2,6 +2,7 @@ package com.example.ui
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -23,6 +24,9 @@ import com.example.data.remote.ModelsFetchResult
 import com.example.data.repository.MarkdownExporter
 import com.example.data.repository.ProcessingOutcome
 import com.example.data.repository.TapLogRepository
+import com.example.notifications.DailyReminderScheduler
+import com.example.notifications.DigestNotificationResult
+import com.example.notifications.PendingTasksDigestNotifier
 import com.example.service.TapLogRecordingService
 import com.example.widget.TapLogQuickTileService
 import com.example.widget.TapLogWidgetProvider
@@ -57,6 +61,8 @@ data class FeedUiState(
     val searchQuery: String = "",
     val filterCounts: Map<FeedFilter, Int> = emptyMap(),
     val pendingOrFailedCount: Int = 0,
+    val pendingTasksDigestCount: Int = 0,
+    val pendingTaskLogsCount: Int = 0,
     val todaysEntries: List<LogEntryEntity> = emptyList(),
     val todaysDigestMarkdown: String = "",
     val settings: AppSettings = AppSettings()
@@ -95,9 +101,12 @@ class TapLogViewModel(
     ) { all, todays, filter, query, settings ->
         val normalizedQuery = query.trim().lowercase()
 
+        val taskEntries = all.filter { entry ->
+            entry.category == LogCategory.TASK || entry.extractedTasks.any { !it.isCompleted }
+        }
         val counts = mapOf(
             FeedFilter.ALL to all.size,
-            FeedFilter.TASKS to all.count { it.category == LogCategory.TASK },
+            FeedFilter.TASKS to taskEntries.size,
             FeedFilter.IDEAS to all.count { it.category == LogCategory.IDEA },
             FeedFilter.NOTES to all.count { it.category == LogCategory.NOTE },
             FeedFilter.PENDING to all.count { it.syncStatus != SyncStatus.PROCESSED }
@@ -105,7 +114,7 @@ class TapLogViewModel(
 
         val categoryFiltered = when (filter) {
             FeedFilter.ALL -> all
-            FeedFilter.TASKS -> all.filter { it.category == LogCategory.TASK }
+            FeedFilter.TASKS -> taskEntries
             FeedFilter.IDEAS -> all.filter { it.category == LogCategory.IDEA }
             FeedFilter.NOTES -> all.filter { it.category == LogCategory.NOTE }
             FeedFilter.PENDING -> all.filter { it.syncStatus != SyncStatus.PROCESSED }
@@ -123,6 +132,8 @@ class TapLogViewModel(
             }
         }
 
+        val pendingDigestItems = PendingTasksDigestNotifier.collectPendingTasks(all)
+
         FeedUiState(
             entries = all,
             filteredEntries = searchFiltered,
@@ -130,6 +141,8 @@ class TapLogViewModel(
             searchQuery = query,
             filterCounts = counts,
             pendingOrFailedCount = counts[FeedFilter.PENDING] ?: 0,
+            pendingTasksDigestCount = pendingDigestItems.size,
+            pendingTaskLogsCount = pendingDigestItems.map { it.entryId }.distinct().size,
             todaysEntries = todays,
             todaysDigestMarkdown = MarkdownExporter.compileTodaysDigest(todays),
             settings = settings
@@ -293,6 +306,24 @@ class TapLogViewModel(
         }
     }
 
+    fun attachImages(entryId: Long, uris: List<Uri>) {
+        viewModelScope.launch {
+            val count = repository.attachImages(entryId, uris)
+            if (count > 0) {
+                showMessage("Attached $count image${if (count == 1) "" else "s"}")
+            } else {
+                showMessage("Could not attach selected image")
+            }
+        }
+    }
+
+    fun removeImage(entryId: Long, imagePath: String) {
+        viewModelScope.launch {
+            repository.removeImage(entryId, imagePath)
+            showMessage("Image removed")
+        }
+    }
+
     fun deleteEntry(entryId: Long) {
         audioPlayerManager.release()
         viewModelScope.launch {
@@ -368,6 +399,44 @@ class TapLogViewModel(
     fun setGeminiModel(model: String) {
         viewModelScope.launch {
             settingsRepository.setGeminiModel(model)
+        }
+    }
+
+    fun setDailyReminderEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.setDailyReminderEnabled(enabled)
+            if (enabled) {
+                DailyReminderScheduler.scheduleNextMorningReminder(appContext)
+                showMessage("Daily 9:00 AM pending tasks digest enabled")
+            } else {
+                DailyReminderScheduler.cancelDailyReminder(appContext)
+                showMessage("Daily 9:00 AM task digest paused")
+            }
+        }
+    }
+
+    fun sendTestDailyReminder() {
+        viewModelScope.launch {
+            when (
+                val result = PendingTasksDigestNotifier.showPendingTasksDigest(
+                    context = appContext,
+                    settingsRepository = settingsRepository,
+                    isManualPreview = true
+                )
+            ) {
+                is DigestNotificationResult.Sent -> {
+                    val msg = if (result.taskCount == 0) {
+                        "Preview sent · No pending tasks right now"
+                    } else {
+                        "Digest sent · ${result.taskCount} pending task${if (result.taskCount == 1) "" else "s"}"
+                    }
+                    showMessage(msg)
+                }
+                is DigestNotificationResult.PermissionDenied -> {
+                    showMessage("Allow Notifications first to receive the 9:00 AM digest")
+                }
+                else -> Unit
+            }
         }
     }
 

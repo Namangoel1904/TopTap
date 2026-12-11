@@ -1,7 +1,11 @@
 package com.example.ui.screens
 
+import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,6 +36,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,6 +52,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -67,6 +74,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.data.prefs.AppSettings
 import com.example.data.prefs.TranscriptionEngine
+import com.example.notifications.PendingTasksDigestNotifier
 import com.example.ui.TapLogViewModel
 import com.example.ui.components.TapLogFormatters
 import com.example.ui.theme.CoralRecordAccent
@@ -100,6 +108,19 @@ fun SettingsScreen(
     var showKeyPlain by remember { mutableStateOf(false) }
 
     val speechAvailable = remember { viewModel.isOnDeviceSpeechAvailable }
+    var notificationsGranted by remember {
+        mutableStateOf(PendingTasksDigestNotifier.hasNotificationPermission(context))
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        notificationsGranted = granted || PendingTasksDigestNotifier.hasNotificationPermission(context)
+        if (notificationsGranted) {
+            viewModel.setDailyReminderEnabled(true)
+        } else {
+            viewModel.showMessage("Notification permission denied. Enable in Android Settings to get 9:00 AM digests.")
+        }
+    }
     val (audioFileCount, audioBytes) = remember(uiState.entries.size) {
         viewModel.getLocalStorageStats()
     }
@@ -441,7 +462,108 @@ fun SettingsScreen(
                         }
                     }
 
-                    // 4. Home & Lock Screen Widget / Shortcut Setup
+                    // 4. Daily 9:00 AM Pending Tasks Digest Notification
+                    MatteSectionCard(title = stringResource(R.string.settings_reminder_section)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_reminder_toggle_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = TextPrimary
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_reminder_toggle_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                }
+                                Switch(
+                                    checked = settings.dailyReminderEnabled,
+                                    onCheckedChange = { enabled ->
+                                        if (enabled && !notificationsGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                        } else {
+                                            viewModel.setDailyReminderEnabled(enabled)
+                                        }
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = Color.White,
+                                        checkedTrackColor = CoralRecordAccent,
+                                        uncheckedThumbColor = TextMuted,
+                                        uncheckedTrackColor = MatteCharcoal,
+                                        uncheckedBorderColor = MatteHairlineStrong
+                                    ),
+                                    modifier = Modifier.testTag("settings_daily_reminder_switch")
+                                )
+                            }
+
+                            HorizontalDivider(thickness = 1.dp, color = MatteHairline)
+
+                            val summaryStatus = if (uiState.pendingTasksDigestCount == 0) {
+                                "0 pending tasks right now · Next check at 9:00 AM"
+                            } else {
+                                "${uiState.pendingTasksDigestCount} pending task${if (uiState.pendingTasksDigestCount == 1) "" else "s"} across ${uiState.pendingTaskLogsCount} log${if (uiState.pendingTaskLogsCount == 1) "" else "s"} · Scheduled daily at 9:00 AM"
+                            }
+                            Text(
+                                text = summaryStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (uiState.pendingTasksDigestCount > 0) TextPrimary else TextMuted
+                            )
+
+                            if (!notificationsGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                Button(
+                                    onClick = {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    },
+                                    shape = RoundedCornerShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = CoralRecordAccent,
+                                        contentColor = Color.White
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("settings_allow_notifications_button")
+                                ) {
+                                    Text(stringResource(R.string.settings_reminder_allow_notifications))
+                                }
+                            } else {
+                                OutlinedButton(
+                                    onClick = { viewModel.sendTestDailyReminder() },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, MatteHairlineStrong),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("settings_test_reminder_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.NotificationsActive,
+                                        contentDescription = null,
+                                        tint = CoralRecordAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.settings_reminder_test),
+                                        color = TextPrimary
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // 5. Home & Lock Screen Widget / Shortcut Setup
                     MatteSectionCard(title = stringResource(R.string.settings_shortcuts_section)) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(

@@ -11,6 +11,13 @@ import com.example.data.remote.GeminiTriageService
 import com.example.data.repository.TapLogRepository
 import com.example.data.repository.TriageProcessor
 
+import com.example.notifications.DailyReminderScheduler
+import com.example.notifications.PendingTasksDigestNotifier
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
 class AppContainer(application: Application) {
     val appContext: android.content.Context = application.applicationContext
     private val database: TapLogDatabase = TapLogDatabase.getInstance(application)
@@ -43,9 +50,17 @@ class TapLogApplication : Application() {
     lateinit var container: AppContainer
         private set
 
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
         container.tapLogRepository.recoverStaleProcessingEntries()
+        PendingTasksDigestNotifier.ensureChannel(this)
+        appScope.launch {
+            if (container.settingsRepository.getCurrentSettings().dailyReminderEnabled) {
+                DailyReminderScheduler.scheduleNextMorningReminder(this@TapLogApplication)
+            }
+        }
     }
 }

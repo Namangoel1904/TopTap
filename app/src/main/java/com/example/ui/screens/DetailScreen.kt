@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -87,8 +90,10 @@ import com.example.data.local.SyncStatus
 import com.example.data.repository.MarkdownExporter
 import com.example.ui.TapLogViewModel
 import com.example.ui.components.CategoryBadge
+import com.example.ui.components.FullScreenImageDialog
 import com.example.ui.components.SyncStatusBadge
 import com.example.ui.components.TapLogFormatters
+import com.example.ui.components.VisualAttachmentsCard
 import com.example.ui.theme.CoralRecordAccent
 import com.example.ui.theme.CoralRecordBorder
 import com.example.ui.theme.CoralRecordDim
@@ -125,6 +130,15 @@ fun DetailScreen(
     var draftTranscript by remember { mutableStateOf("") }
     var newTaskText by remember { mutableStateOf("") }
     var newTagText by remember { mutableStateOf("") }
+    var previewedImagePath by remember { mutableStateOf<String?>(null) }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 10)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            viewModel.attachImages(entryId, uris)
+        }
+    }
 
     LaunchedEffect(entry?.audioFilePath) {
         val current = entry
@@ -170,6 +184,17 @@ fun DetailScreen(
                 TextButton(onClick = { showDeleteConfirm = false }) {
                     Text("Cancel", color = TextSecondary)
                 }
+            }
+        )
+    }
+
+    previewedImagePath?.let { path ->
+        FullScreenImageDialog(
+            imagePath = path,
+            onDismiss = { previewedImagePath = null },
+            onDelete = {
+                previewedImagePath = null
+                viewModel.removeImage(entryId, path)
             }
         )
     }
@@ -346,6 +371,18 @@ fun DetailScreen(
                                 )
                             }
                         }
+
+                        // Visual Attachments Card (attach photos/diagrams to this summary)
+                        VisualAttachmentsCard(
+                            imagePaths = currentEntry.imagePaths,
+                            onAttachImageClick = {
+                                photoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            onImageClick = { path -> previewedImagePath = path },
+                            onRemoveImage = { path -> viewModel.removeImage(currentEntry.id, path) }
+                        )
 
                         // Interactive Action Items Card
                         MatteSectionCard(

@@ -40,5 +40,6 @@ data class LogEntryEntity(
     val durationMs: Long,
     val createdAt: Long,
     val syncStatus: SyncStatus,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val imagePaths: List<String> = emptyList()
 )

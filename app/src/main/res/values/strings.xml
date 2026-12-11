@@ -50,7 +50,12 @@
     <string name="detail_save_transcript">Save</string>
     <string name="detail_copied_toast">Copied as Markdown</string>
     <string name="detail_delete_confirm_title">Delete this log?</string>
-    <string name="detail_delete_confirm_body">The local audio file and extracted items will be permanently removed from this device.</string>
+    <string name="detail_delete_confirm_body">The local audio file, attached images, and extracted items will be permanently removed from this device.</string>
+    <string name="detail_attachments_title">Visual Attachments</string>
+    <string name="detail_attach_image">Attach Image</string>
+    <string name="detail_attachments_empty_hint">Attach photos, whiteboards, or screenshots for visual context</string>
+    <string name="detail_attachment_image_desc">Attached visual %1$d</string>
+    <string name="detail_remove_image_desc">Remove attached image</string>
 
     <!-- Digest -->
     <string name="digest_title">Today\'s Digest</string>
@@ -69,6 +74,11 @@
     <string name="settings_engine_speech_title">On-Device Android SpeechRecognizer</string>
     <string name="settings_engine_speech_desc">Transcribes live on-device without uploading audio. Uses Gemini for JSON triage when an API key and network are available, or falls back locally.</string>
     <string name="settings_model_section">Gemini Model</string>
+    <string name="settings_reminder_section">Daily 9:00 AM Task Digest</string>
+    <string name="settings_reminder_toggle_title">Morning Pending Tasks Reminder</string>
+    <string name="settings_reminder_toggle_desc">Every morning at 9:00 AM, sends a digest notification of all pending tasks across every recorded log.</string>
+    <string name="settings_reminder_test">Preview Notification Now</string>
+    <string name="settings_reminder_allow_notifications">Allow Notifications</string>
     <string name="settings_queue_section">Offline Sync Queue</string>
     <string name="settings_retry_all">Retry All Pending</string>
 
